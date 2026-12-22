@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Devlar tuni</title>
 <script async src="https://telegram.org/js/telegram-web-app.js"></script>
+<script async src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 html,body{height:100%;overflow:hidden;background:#141228;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#fff;touch-action:none;overscroll-behavior:none}
@@ -16,7 +17,7 @@ html,body{height:100%;overflow:hidden;background:#141228;font-family:-apple-syst
 #lvl{background:#39d0ff;color:#06263a;border-radius:10px;padding:3px 8px;text-shadow:none}
 #hp{flex:1;height:14px;border-radius:8px;background:rgba(0,0,0,.5);overflow:hidden;border:1px solid rgba(255,255,255,.25)}
 #hpf{height:100%;width:100%;background:linear-gradient(90deg,#ff3b3b,#ff7a59);transition:width .15s}
-#info{display:flex;justify-content:space-between;padding:6px 12px 0;font-weight:800;font-size:13px;text-shadow:0 1px 3px #000}
+#info{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding:6px 12px 0;font-weight:800;font-size:13px;text-shadow:0 1px 3px #000}
 #bossbar{display:none;margin:8px 14px 0}
 #bossbar.on{display:block}
 #bossname{font-size:12px;font-weight:900;text-align:center;color:#ffb3a8;letter-spacing:1px;text-shadow:0 1px 3px #000}
@@ -57,6 +58,13 @@ h2{font-size:24px;margin-top:6px;color:#ffd35c}
 .shop canvas{width:44px;height:44px;flex:none}
 .shop.sel{outline:2px solid #ffd35c}
 .sec{margin-top:14px;text-align:left;font-weight:800;font-size:14px;color:#ffd35c}
+input{user-select:text;-webkit-user-select:text}
+#codeIn{display:block;width:100%;margin-top:10px;padding:13px;border-radius:14px;border:2px solid #5b52b5;background:#141228;color:#fff;font-size:22px;font-weight:800;letter-spacing:6px;text-align:center;text-transform:uppercase;font-family:inherit;outline:none}
+.btn small{display:block;font-size:12px;font-weight:600;opacity:.85;margin-top:2px}
+.code{font-size:42px;letter-spacing:8px;font-weight:900;color:#ffd35c;margin-top:8px;user-select:text;-webkit-user-select:text}
+.pl{margin-top:8px;background:rgba(255,255,255,.08);border-radius:12px;padding:9px;font-weight:800;font-size:15px}
+#mpMsg{min-height:18px;color:#ff9a8a}
+#wait{position:fixed;left:50%;top:42%;transform:translateX(-50%);background:rgba(10,8,28,.85);border:2px solid #5b52b5;border-radius:16px;padding:12px 18px;font-weight:800;font-size:15px;display:none;z-index:5;white-space:nowrap}
 #snd{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.12);font-size:17px;color:#fff;z-index:7}
 </style>
 </head>
@@ -78,6 +86,7 @@ h2{font-size:24px;margin-top:6px;color:#ffd35c}
   <div class="how">👆 Barmoqni ekranda suring — qahramon yuradi<br>🏹 Qurollar <b>o'zi</b> hujum qiladi<br>💎 Olmos yig'ing → daraja → yangi kuch tanlang<br>👹 Har tun oxirida — boss</div>
   <div class="vs" id="menuVs" style="display:none"></div>
   <button class="btn" id="play">⚔️ Jangga!</button>
+  <button class="btn grn" id="mpBtn">👥 Do'stlar bilan o'ynash</button>
   <button class="btn alt" id="shopBtn">🛒 Do'kon va skinlar</button>
   <button class="btn grn" id="daily" style="display:none"></button>
   <div class="sub" id="menuBest"></div>
@@ -87,6 +96,8 @@ h2{font-size:24px;margin-top:6px;color:#ffd35c}
 <div id="lvlup" class="panel"><div class="card"><h2 style="color:#7df9ff">⬆️ Yangi daraja!</h2><div class="sub" style="color:#a9d8ee;margin-top:2px">Bitta kuchni tanlang</div><div id="picks"></div></div></div>
 <div id="end" class="panel"><div class="card" id="endCard"></div></div>
 <div id="shop" class="panel"><div class="card"><h2>🛒 Do'kon</h2><div class="sub" id="goldLine"></div><div id="shopList"></div><button class="btn alt" id="shopBack">◂ Orqaga</button></div></div>
+<div id="mp" class="panel"><div class="card"><h2>👥 Do'stlar bilan</h2><div class="sub" id="mpMsg"></div><div id="mpBody"></div><button class="btn alt" id="mpBack">◂ Orqaga</button></div></div>
+<div id="wait"></div>
 <button id="snd">🔊</button>
 
 <script>
@@ -164,7 +175,10 @@ let W=0,H=0,DPR=1,S=1,VR=300;
 function resize(){DPR=Math.min(window.devicePixelRatio||1,2);W=window.innerWidth;H=window.innerHeight;cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);S=Math.min(W,H)/340;if(S>1.8)S=1.8;VR=Math.hypot(W,H)/2/S;}
 window.addEventListener('resize',resize);resize();
 
-const P={x:0,y:0,r:11,hp:100,maxhp:100,fx:0,fy:1,walk:0,inv:0};
+const mkPlayer=(id,name,skin)=>({id,name,skin,x:0,y:0,tx:0,ty:0,r:11,hp:100,maxhp:100,fx:0,fy:1,walk:0,inv:0,ix:0,iy:0,mv:false,alive:true,cdBow:.3,cdFire:0,cdBolt:1,kills:0,dead:0});
+const P=mkPlayer(0,'','guard');let PL=[P],EID=0;
+const NET={role:null,peer:null,conns:[],conn:null,code:'',mode:'coop',lobby:[],sendAcc:0,inAcc:0,nextId:1,myId:0,started:false,live:false,sp:128};
+const ARENA=340,PVP_WIN=5,ETL=['imp','bat','brute','boss'];
 const G={mode:'menu',t:0,nt:0,night:0,E:[],A:[],gems:[],parts:[],texts:[],fx:[],U:{},lvl:1,xp:0,need:7,kills:0,goldRun:0,boss:null,bossDone:false,endT:0,spawnAcc:0,shake:0,flash:0,cdBow:0,cdFire:0,cdBolt:0,dmgMul:1,rival:null,score:0};
 const joy={on:false,ox:0,oy:0,x:0,y:0},key={l:0,r:0,u:0,d:0};
 const speed=()=>128*(1+.1*(G.U.speed||0))*(1+.04*meta.spd);
@@ -172,27 +186,31 @@ const magnet=()=>(G.U.magnet||0)>=5?9999:62+32*(G.U.magnet||0);
 
 /* ---------- HUD ---------- */
 function hud(){
-  $('xpf').style.width=Math.min(100,G.xp/G.need*100)+'%';$('lvl').textContent='⭐ '+G.lvl;
   $('hpf').style.width=Math.max(0,P.hp/P.maxhp*100)+'%';$('hpn').textContent=Math.max(0,Math.ceil(P.hp));
+  if(G.pvp){$('xpf').style.width='0%';$('lvl').textContent='🏹 '+P.kills;
+    $('kg').textContent=PL.slice().sort((a,b)=>b.kills-a.kills).map(p=>(p===P?'Siz':p.name)+' '+p.kills).join(' · ');return;}
+  $('xpf').style.width=Math.min(100,G.xp/G.need*100)+'%';$('lvl').textContent='⭐ '+G.lvl;
   $('kg').textContent='☠️ '+G.kills+'   💰 '+G.goldRun;
 }
 function hudTime(){
-  if(G.boss){$('night').textContent=(G.night+1)+'-tun · 👹 BOSS';$('bosshf').style.width=Math.max(0,G.boss.hp/G.boss.maxhp*100)+'%';}
+  if(G.pvp){$('night').textContent='🏹 '+PVP_WIN+' ta g\'alabagacha';$('bossbar').classList.remove('on');return;}
+  $('bossbar').classList.toggle('on',!!G.boss);
+  if(G.boss){$('bossname').textContent=NIGHTS[G.night].boss;$('night').textContent=(G.night+1)+'-tun · 👹 BOSS';$('bosshf').style.width=Math.max(0,G.boss.hp/G.boss.maxhp*100)+'%';}
   else{const left=Math.max(0,Math.ceil(NIGHT_LEN-G.nt));$('night').textContent=(G.night+1)+'-tun · '+(G.bossDone?'✓':'0:'+String(left).padStart(2,'0'));}
 }
 let banT=null;
 function banner(msg,ms){const b=$('banner');b.textContent=msg;b.classList.add('on');clearTimeout(banT);banT=setTimeout(()=>b.classList.remove('on'),ms||2200);}
-function show(id){['menu','story','lvlup','end','shop'].forEach(p=>$(p).classList.toggle('on',p===id));}
+function show(id){['menu','story','lvlup','end','shop','mp'].forEach(p=>$(p).classList.toggle('on',p===id));}
 
 /* ---------- Dushmanlar ---------- */
-function spawnEnemy(type,x,y){
-  const T=ET[type],n=G.night,hpMul=(1+.7*n)*(1+Math.min(G.nt,NIGHT_LEN)/60*.4);
-  if(x==null){const a=Math.random()*6.283,d=VR+30+Math.random()*40;x=P.x+Math.cos(a)*d;y=P.y+Math.sin(a)*d;}
-  G.E.push({type,x,y,r:T.r,hp:T.hp*hpMul,maxhp:T.hp*hpMul,spd:T.spd*(1+.07*n)*(.9+Math.random()*.2),dmg:T.dmg*(1+.25*n),xp:T.xp,c:T.c,o:T.o,flash:0,kx:0,ky:0,bcd:0,seed:Math.random()*6.283,dead:false});
+function spawnEnemy(type,x,y,ref){
+  const T=ET[type],n=G.night,hpMul=(1+.7*n)*(1+Math.min(G.nt,NIGHT_LEN)/60*.4);ref=ref||P;
+  if(x==null){const a=Math.random()*6.283,d=VR+30+Math.random()*40;x=ref.x+Math.cos(a)*d;y=ref.y+Math.sin(a)*d;}
+  G.E.push({id:++EID,type,x,y,r:T.r,hp:T.hp*hpMul,maxhp:T.hp*hpMul,spd:T.spd*(1+.07*n)*(.9+Math.random()*.2),dmg:T.dmg*(1+.25*n),xp:T.xp,c:T.c,o:T.o,flash:0,kx:0,ky:0,bcd:0,seed:Math.random()*6.283,dead:false});
 }
-function spawnBoss(){
-  const n=G.night,N=NIGHTS[n],a=Math.random()*6.283,hp=520+460*n;
-  const b={type:'boss',boss:true,x:P.x+Math.cos(a)*(VR+50),y:P.y+Math.sin(a)*(VR+50),r:34+4*n,hp,maxhp:hp,spd:44+7*n,dmg:24+6*n,xp:30,c:N.bc,o:N.bo,flash:0,kx:0,ky:0,bcd:0,seed:0,dead:false,state:'walk',st:0,sum:0,dx:0,dy:0};
+function spawnBoss(ref){
+  const n=G.night,N=NIGHTS[n],a=Math.random()*6.283,hp=(520+460*n)*(1+.6*(PL.length-1));ref=ref||P;
+  const b={id:++EID,type:'boss',boss:true,x:ref.x+Math.cos(a)*(VR+50),y:ref.y+Math.sin(a)*(VR+50),r:34+4*n,hp,maxhp:hp,spd:44+7*n,dmg:24+6*n,xp:30,c:N.bc,o:N.bo,flash:0,kx:0,ky:0,bcd:0,seed:0,dead:false,state:'walk',st:0,sum:0,dx:0,dy:0};
   G.E.push(b);G.boss=b;$('bossname').textContent=N.boss;$('bossbar').classList.add('on');
   banner('👹 '+N.boss+'!',2400);sfx.boss();hap('heavy');G.shake=.5;
 }
@@ -216,56 +234,74 @@ function kill(e){
   const r=Math.random();
   if(r<.07)G.gems.push({k:'coin',x:e.x+6,y:e.y+4,v:1});else if(r<.085)G.gems.push({k:'heart',x:e.x-6,y:e.y+4,v:18});
 }
-function hurt(d){
-  if(P.inv>0||G.mode!=='play')return;
-  P.hp-=d;P.inv=.6;G.shake=.3;G.flash=.35;sfx.hurt();hap('heavy');txt(P.x,P.y-22,'-'+Math.round(d),'#ff6b5e',true);hud();
-  if(P.hp<=0)gameOver();
+function hurt(p,d){
+  if(p.inv>0||!p.alive||G.mode!=='play')return;
+  p.hp-=d;p.inv=.6;txt(p.x,p.y-22,'-'+Math.round(d),'#ff6b5e',true);
+  if(p===P){G.shake=.3;G.flash=.35;sfx.hurt();hap('heavy');hud();}
+  if(p.hp<=0){p.alive=false;p.hp=0;burst(p.x,p.y,'#ffd35c',26,160);
+    if(G.pvp)p.dead=2.5;else if(!PL.some(q=>q.alive))gameOver();}
 }
 
 /* ---------- Qurollar ---------- */
-function nearest(maxD){let b=null,bd=maxD*maxD;for(const e of G.E){if(e.dead)continue;const dx=e.x-P.x,dy=e.y-P.y,d=dx*dx+dy*dy;if(d<bd){bd=d;b=e;}}return b;}
-function weapons(dt){
+function nearest(p,maxD){let b=null,bd=maxD*maxD;for(const e of G.E){if(e.dead)continue;const dx=e.x-p.x,dy=e.y-p.y,d=dx*dx+dy*dy;if(d<bd){bd=d;b=e;}}return b;}
+function weapons(p,dt){
   const U=G.U;
-  // kamon
-  G.cdBow-=dt;
-  if(G.cdBow<=0){
-    const L=U.bow||1,bs=G.boss,t=(bs&&Math.hypot(bs.x-P.x,bs.y-P.y)<VR*.85)?bs:nearest(VR*.95);
+  p.cdBow-=dt;
+  if(p.cdBow<=0){
+    const L=U.bow||1,bs=G.boss,t=(bs&&Math.hypot(bs.x-p.x,bs.y-p.y)<VR*.85)?bs:nearest(p,VR*.95);
     if(t){
-      const base=Math.atan2(t.y-P.y,t.x-P.x),n=L>=5?3:L>=3?2:1;
-      for(let i=0;i<n;i++){const a=base+(i-(n-1)/2)*.16;G.A.push({x:P.x,y:P.y,vx:Math.cos(a)*390,vy:Math.sin(a)*390,life:1.1,dmg:9+4*L,pierce:L>=4?2:0,hit:[]});}
-      G.cdBow=.72-.06*L;P.fx=Math.cos(base);P.fy=Math.sin(base);
-    }else G.cdBow=.15;
+      const base=Math.atan2(t.y-p.y,t.x-p.x),n=L>=5?3:L>=3?2:1;
+      for(let i=0;i<n;i++){const a=base+(i-(n-1)/2)*.16;G.A.push({x:p.x,y:p.y,vx:Math.cos(a)*390,vy:Math.sin(a)*390,life:1.1,dmg:9+4*L,pierce:L>=4?2:0,hit:[],own:p});}
+      p.cdBow=.72-.06*L;p.fx=Math.cos(base);p.fy=Math.sin(base);
+    }else p.cdBow=.15;
   }
-  // qilichlar
   if(U.blade){
     const L=U.blade,n=L+1,rad=50+(L>=5?16:L*3),dmg=7+3*L;
     for(let i=0;i<n;i++){
-      const a=G.t*3.3+i*6.283/n,bx=P.x+Math.cos(a)*rad,by=P.y+Math.sin(a)*rad;
-      for(const e of G.E){if(e.dead||e.bcd>0)continue;const dx=e.x-bx,dy=e.y-by,rr=e.r+9;if(dx*dx+dy*dy<rr*rr){e.bcd=.35;const d=Math.hypot(e.x-P.x,e.y-P.y)||1;hitEnemy(e,dmg,(e.x-P.x)/d*90,(e.y-P.y)/d*90);}}
+      const a=G.t*3.3+i*6.283/n,bx=p.x+Math.cos(a)*rad,by=p.y+Math.sin(a)*rad;
+      for(const e of G.E){if(e.dead||e.bcd>0)continue;const dx=e.x-bx,dy=e.y-by,rr=e.r+9;if(dx*dx+dy*dy<rr*rr){e.bcd=.35;const d=Math.hypot(e.x-p.x,e.y-p.y)||1;hitEnemy(e,dmg,(e.x-p.x)/d*90,(e.y-p.y)/d*90);}}
     }
   }
-  // olov
   if(U.fire){
-    G.cdFire-=dt;
-    if(G.cdFire<=0){G.cdFire=.5;const L=U.fire,rad=46+11*L,dmg=3+2.2*L;
-      for(const e of G.E){if(e.dead)continue;const dx=e.x-P.x,dy=e.y-P.y,rr=rad+e.r;if(dx*dx+dy*dy<rr*rr)hitEnemy(e,dmg);}}
+    p.cdFire-=dt;
+    if(p.cdFire<=0){p.cdFire=.5;const L=U.fire,rad=46+11*L,dmg=3+2.2*L;
+      for(const e of G.E){if(e.dead)continue;const dx=e.x-p.x,dy=e.y-p.y,rr=rad+e.r;if(dx*dx+dy*dy<rr*rr)hitEnemy(e,dmg);}}
   }
-  // chaqmoq
   if(U.bolt){
-    G.cdBolt-=dt;
-    if(G.cdBolt<=0){
-      const L=U.bolt,n=L>=5?3:L>=3?2:1,pool=G.E.filter(e=>!e.dead&&Math.hypot(e.x-P.x,e.y-P.y)<VR*.9);
-      G.cdBolt=L>=2?1.7:2.3;
+    p.cdBolt-=dt;
+    if(p.cdBolt<=0){
+      const L=U.bolt,n=L>=5?3:L>=3?2:1,pool=G.E.filter(e=>!e.dead&&Math.hypot(e.x-p.x,e.y-p.y)<VR*.9);
+      p.cdBolt=L>=2?1.7:2.3;
       if(pool.length){sfx.bolt();
         for(let i=0;i<n;i++){const t=pick(pool);G.fx.push({k:'bolt',x:t.x,y:t.y,life:.18,seed:Math.random()*99});
           const dmg=(L>=4?44:26)+6*L;
           for(const e of G.E){if(e.dead)continue;const dx=e.x-t.x,dy=e.y-t.y,rr=36+e.r;if(dx*dx+dy*dy<rr*rr)hitEnemy(e,e===t?dmg:dmg*.5);}}
-      }else G.cdBolt=.3;
+      }else p.cdBolt=.3;
     }
   }
 }
 
 /* ---------- Asosiy yangilash ---------- */
+function respawn(p){p.alive=true;p.hp=p.maxhp;p.inv=1.5;p.x=(Math.random()*2-1)*(ARENA-40);p.y=(Math.random()*2-1)*(ARENA-40);}
+function pvpUpdate(dt){
+  for(const p of PL){
+    if(!p.alive)continue;p.cdBow-=dt;
+    if(p.cdBow<=0){let t=null,bd=290*290;for(const q of PL){if(q===p||!q.alive)continue;const d=(q.x-p.x)*(q.x-p.x)+(q.y-p.y)*(q.y-p.y);if(d<bd){bd=d;t=q;}}
+      if(t){const tt=Math.sqrt(bd)/320*.85,il=Math.max(1,Math.hypot(t.ix,t.iy)),ls=t.mv?speed():0,a=Math.atan2(t.y+t.iy/il*ls*tt-p.y,t.x+t.ix/il*ls*tt-p.x);G.A.push({x:p.x,y:p.y,vx:Math.cos(a)*320,vy:Math.sin(a)*320,life:1.05,dmg:20,pierce:0,hit:[],own:p});p.cdBow=.8;p.fx=Math.cos(a);p.fy=Math.sin(a);}else p.cdBow=.15;}
+  }
+  for(const a of G.A){
+    a.x+=a.vx*dt;a.y+=a.vy*dt;a.life-=dt;
+    for(const q of PL){if(q===a.own||!q.alive||q.inv>0)continue;const dx=q.x-a.x,dy=q.y-a.y,rr=q.r+5;
+      if(dx*dx+dy*dy<rr*rr){a.life=0;hurt(q,a.dmg);q.inv=Math.min(q.inv,.2);
+        if(!q.alive){a.own.kills++;txt(a.own.x,a.own.y-30,'+1 🏹','#ffd35c',true);if(a.own===P){sfx.lvl();hap('ok');}if(a.own.kills>=PVP_WIN){pvpEnd(a.own);return;}}
+        break;}}
+  }
+  G.A=G.A.filter(a=>a.life>0);
+  G.heartT-=dt;if(G.heartT<=0){G.heartT=7;if(G.gems.length<4)G.gems.push({k:'heart',x:(Math.random()*2-1)*(ARENA-30),y:(Math.random()*2-1)*(ARENA-30),v:30});}
+  for(const g of G.gems)for(const p of PL){if(p.alive&&(p.x-g.x)*(p.x-g.x)+(p.y-g.y)*(p.y-g.y)<(p.r+8)*(p.r+8)){g.dead=true;p.hp=Math.min(p.maxhp,p.hp+g.v);txt(p.x,p.y-24,'+'+g.v,'#7dffb0',true);break;}}
+  G.gems=G.gems.filter(g=>!g.dead);
+  hud();
+}
 function update(dt){
   G.t+=dt;
   if(G.shake>0)G.shake-=dt;if(G.flash>0)G.flash-=dt;
@@ -274,28 +310,38 @@ function update(dt){
   for(const t of G.texts){t.y-=26*dt;t.life-=dt;}
   G.texts=G.texts.filter(t=>t.life>0);
   for(const f of G.fx)f.life-=dt;G.fx=G.fx.filter(f=>f.life>0);
-  if(G.mode!=='play')return;
+  if(NET.role==='client'){clientUpdate(dt);return;}
+  if(G.mode!=='play'){if(NET.role==='host')netTick(dt);return;}
   G.nt+=dt;
-  // qahramon
-  let mx=joy.x+(key.r-key.l),my=joy.y+(key.d-key.u);const ml=Math.hypot(mx,my);
-  if(ml>1){mx/=ml;my/=ml;}
-  if(ml>.08){const sp=speed();P.x+=mx*sp*dt;P.y+=my*sp*dt;P.walk+=dt*12;}
-  if(P.inv>0)P.inv-=dt;
+  // o'yinchilar
+  P.ix=joy.x+(key.r-key.l);P.iy=joy.y+(key.d-key.u);
+  const sp=speed();
+  for(const p of PL){
+    if(!p.alive){if(G.pvp){p.dead-=dt;if(p.dead<=0)respawn(p);}continue;}
+    let mx=p.ix,my=p.iy;const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml;}
+    p.mv=ml>.08;if(p.mv){p.x+=mx*sp*dt;p.y+=my*sp*dt;p.walk+=dt*12;}
+    if(G.pvp){p.x=Math.max(-ARENA,Math.min(ARENA,p.x));p.y=Math.max(-ARENA,Math.min(ARENA,p.y));}
+    if(p.inv>0)p.inv-=dt;
+  }
+  if(G.pvp){pvpUpdate(dt);if(NET.role==='host')netTick(dt);return;}
+  const alive=PL.filter(p=>p.alive);if(!alive.length){gameOver();return;}
+  const ref=alive[(Math.random()*alive.length)|0];
   // to'lqinlar
   if(!G.bossDone){
-    if(!G.boss&&G.nt>=NIGHT_LEN)spawnBoss();
-    const rate=G.boss?(.6+G.night*.35):(1+G.nt*.032+G.night*.7);
+    if(!G.boss&&G.nt>=NIGHT_LEN)spawnBoss(ref);
+    const mul=1+.45*(PL.length-1),rate=(G.boss?(.6+G.night*.35):(1+G.nt*.032+G.night*.7))*mul,cap=130+15*(PL.length-1);
     G.spawnAcc+=rate*dt;
     const mix=NIGHTS[G.night].mix(G.nt);
-    while(G.spawnAcc>=1){G.spawnAcc--;if(G.E.length<130)spawnEnemy(pick(mix));}
+    while(G.spawnAcc>=1){G.spawnAcc--;if(G.E.length<cap)spawnEnemy(pick(mix),null,null,ref);}
   }else{G.endT-=dt;if(G.endT<=0){nightDone();return;}}
-  weapons(dt);
+  for(const p of alive)weapons(p,dt);
   // dushmanlar
   const E=G.E,far=(VR+160)*(VR+160);
   for(const e of E){
     if(e.dead)continue;
     if(e.flash>0)e.flash-=dt;if(e.bcd>0)e.bcd-=dt;
-    let dx=P.x-e.x,dy=P.y-e.y,d=Math.hypot(dx,dy)||1;
+    let tp=alive[0],bd=1e18;for(const p of alive){if(!p.alive)continue;const q=(p.x-e.x)*(p.x-e.x)+(p.y-e.y)*(p.y-e.y);if(q<bd){bd=q;tp=p;}}
+    let dx=tp.x-e.x,dy=tp.y-e.y,d=Math.hypot(dx,dy)||1;
     if(e.boss){
       e.st+=dt;e.sum+=dt;
       if(e.state==='walk'){e.x+=dx/d*e.spd*dt;e.y+=dy/d*e.spd*dt;if(e.st>3.2&&d<VR){e.state='aim';e.st=0;}}
@@ -303,11 +349,11 @@ function update(dt){
       else{e.x+=e.dx*340*dt;e.y+=e.dy*340*dt;if(e.st>.55){e.state='walk';e.st=0;}}
       if(e.sum>6.5){e.sum=0;for(let i=0;i<4+G.night;i++){const a=Math.random()*6.283;spawnEnemy(G.night===1?'bat':'imp',e.x+Math.cos(a)*(e.r+16),e.y+Math.sin(a)*(e.r+16));}burst(e.x,e.y,'#fff',14,160);}
     }else{
-      if(d*d>far){const a=Math.random()*6.283;e.x=P.x+Math.cos(a)*(VR+40);e.y=P.y+Math.sin(a)*(VR+40);continue;}
+      if(d*d>far){const a=Math.random()*6.283;e.x=tp.x+Math.cos(a)*(VR+40);e.y=tp.y+Math.sin(a)*(VR+40);continue;}
       e.x+=(dx/d*e.spd+e.kx)*dt;e.y+=(dy/d*e.spd+e.ky)*dt;e.kx*=.86;e.ky*=.86;
     }
-    dx=P.x-e.x;dy=P.y-e.y;const rr=e.r+P.r-2;
-    if(dx*dx+dy*dy<rr*rr)hurt(e.dmg);
+    dx=tp.x-e.x;dy=tp.y-e.y;const rr=e.r+tp.r-2;
+    if(dx*dx+dy*dy<rr*rr)hurt(tp,e.dmg);
     if(G.mode!=='play')return;
   }
   // bir-birini itarish
@@ -325,20 +371,22 @@ function update(dt){
       if(dx*dx+dy*dy<rr*rr){hitEnemy(e,a.dmg,a.vx*.25,a.vy*.25);a.hit.push(e);if(a.pierce-->0)continue;a.life=0;break;}}
   }
   G.A=G.A.filter(a=>a.life>0);
-  if(E.some(e=>e.dead))G.E=E.filter(e=>!e.dead);
+  if(G.E.some(e=>e.dead))G.E=G.E.filter(e=>!e.dead);
   // olmoslar
   const mg=magnet(),mg2=mg*mg;let got=false;
   for(const g of G.gems){
-    const dx=P.x-g.x,dy=P.y-g.y,d2=dx*dx+dy*dy;
-    if(g.pull||d2<mg2){g.pull=true;const d=Math.sqrt(d2)||1,v=Math.max(260,speed()*2.2);g.x+=dx/d*v*dt;g.y+=dy/d*v*dt;}
-    if(d2<(P.r+7)*(P.r+7)){g.dead=true;got=true;
-      if(g.k==='gem'){G.xp+=g.v;sfx.gem();}
-      else if(g.k==='coin'){G.goldRun+=g.v;txt(P.x,P.y-24,'+'+g.v+' 💰','#ffd35c');sfx.gem();}
-      else{P.hp=Math.min(P.maxhp,P.hp+g.v);txt(P.x,P.y-24,'+'+g.v,'#7dffb0',true);sfx.lvl();}
+    let p=alive[0],d2=1e18;for(const q of alive){const d=(q.x-g.x)*(q.x-g.x)+(q.y-g.y)*(q.y-g.y);if(d<d2){d2=d;p=q;}}
+    const dx=p.x-g.x,dy=p.y-g.y;
+    if(g.pull||d2<mg2){g.pull=true;const d=Math.sqrt(d2)||1,v=Math.max(260,sp*2.2);g.x+=dx/d*v*dt;g.y+=dy/d*v*dt;}
+    if(d2<(p.r+7)*(p.r+7)){g.dead=true;got=true;
+      if(g.k==='gem'){G.xp+=g.v;if(p===P)sfx.gem();}
+      else if(g.k==='coin'){G.goldRun+=g.v;txt(p.x,p.y-24,'+'+g.v+' 💰','#ffd35c');sfx.gem();}
+      else{p.hp=Math.min(p.maxhp,p.hp+g.v);txt(p.x,p.y-24,'+'+g.v,'#7dffb0',true);if(p===P)sfx.lvl();}
     }
   }
   if(got){G.gems=G.gems.filter(g=>!g.dead);hud();if(G.xp>=G.need)levelUp();}
   if(G.gems.length>220)G.gems.splice(0,G.gems.length-220);
+  if(NET.role==='host')netTick(dt);
 }
 
 /* ---------- Daraja ---------- */
@@ -357,8 +405,8 @@ function levelUp(){
 }
 function choose(id){
   G.U[id]=(G.U[id]||0)+1;
-  if(id==='heart'){P.maxhp+=20;P.hp=Math.min(P.maxhp,P.hp+40);}
-  $('lvlup').classList.remove('on');G.mode='play';P.inv=Math.max(P.inv,.8);hud();hap('light');
+  for(const p of PL){if(id==='heart'){p.maxhp+=20;if(p.alive)p.hp=Math.min(p.maxhp,p.hp+40);}p.inv=Math.max(p.inv,.8);}
+  $('lvlup').classList.remove('on');G.mode='play';hud();hap('light');
   if(G.xp>=G.need)levelUp();
 }
 
@@ -367,37 +415,53 @@ function story(s,then,btn){
   G.mode='story';$('stIco').textContent=s.ico;$('stTitle').textContent=s.t;$('stText').textContent=s.x;$('stGo').textContent=btn||'Davom etish ▸';
   $('stGo').onclick=()=>{$('story').classList.remove('on');then();};show('story');
 }
+function resetPlayer(p,i,n){
+  p.maxhp=100+15*meta.hp;p.hp=p.maxhp;p.inv=0;p.fx=0;p.fy=1;p.alive=true;p.kills=0;p.ix=p.iy=0;p.cdBow=.3;p.cdFire=0;p.cdBolt=1;p.dead=0;p.mv=false;
+  if(n>1){const a=i/n*6.283;p.x=Math.cos(a)*36;p.y=Math.sin(a)*36;}else{p.x=p.y=0;}p.tx=p.x;p.ty=p.y;
+}
+function resetG(){
+  Object.assign(G,{t:0,nt:0,night:0,E:[],A:[],gems:[],parts:[],texts:[],fx:[],U:{bow:1},lvl:1,xp:0,need:6,kills:0,goldRun:0,boss:null,bossDone:false,spawnAcc:0,dmgMul:1+.1*meta.dmg,score:0,pvp:false,heartT:5});
+  $('bossbar').classList.remove('on');$('wait').style.display='none';
+}
 function newGame(){
-  P.x=P.y=0;P.maxhp=100+15*meta.hp;P.hp=P.maxhp;P.inv=0;P.fx=0;P.fy=1;
-  Object.assign(G,{t:0,E:[],A:[],gems:[],parts:[],texts:[],fx:[],U:{bow:1},lvl:1,xp:0,need:6,kills:0,goldRun:0,boss:null,bossDone:false,spawnAcc:0,cdBow:.3,cdFire:0,cdBolt:1,dmgMul:1+.1*meta.dmg,score:0});
-  $('bossbar').classList.remove('on');
+  if(!NET.role){PL=[P];P.id=0;}
+  P.skin=skinId;resetG();PL.forEach((p,i)=>resetPlayer(p,i,PL.length));
   story(STORY.intro,()=>startNight(0),'⚔️ Birinchi tun');
 }
 function startNight(n){
   G.night=n;G.nt=0;G.boss=null;G.bossDone=false;G.E=[];G.A=[];G.spawnAcc=0;
-  if(n>0)P.hp=Math.min(P.maxhp,P.hp+P.maxhp*.35);
+  if(n>0)for(const p of PL){if(!p.alive){p.alive=true;p.hp=p.maxhp*.5;p.inv=1.5;const q=PL.find(o=>o.alive&&o!==p)||P;p.x=q.x+(Math.random()-.5)*70;p.y=q.y+(Math.random()-.5)*70;}else p.hp=Math.min(p.maxhp,p.hp+p.maxhp*.35);}
   G.mode='play';show(null);$('hud').classList.add('on');hud();hudTime();banner(NIGHTS[n].name,2400);
 }
 function nightDone(){
   if(G.night<NIGHTS.length-1){const n=G.night;sfx.win();story(STORY['a'+n],()=>startNight(n+1),'🌙 '+(n+2)+'-tun');}
   else finish(true);
 }
-function gameOver(){G.mode='over';burst(P.x,P.y,'#ffd35c',30,160);sfx.lose();hap('error');setTimeout(()=>finish(false),900);}
+function gameOver(){G.mode='over';sfx.lose();hap('error');setTimeout(()=>finish(false),900);}
 function finish(won){
   G.mode=won?'win':'over';$('hud').classList.remove('on');
   G.score=G.kills*10+G.night*500+(won?2500+Math.round(P.hp)*10:Math.round(G.nt)*5);
   const rec=G.score>best;if(rec){best=G.score;store.set('dev_best',best);}
   G.goldRun+=Math.floor(G.score/250)+(won?30:0);gold+=G.goldRun;store.set('dev_gold',gold);
   if(won){sfx.win();hap('ok');}
-  const s=won?STORY.win:{ico:'💀',t:"Chiroq o'chdi…",x:`${G.night+1}-tunda devlar seni yengdi. Do'kondan kuch sotib ol va qayta urin — har safar kuchliroq bo'lasan!`};
+  if(NET.role==='host')bcast({t:'end',won,score:G.score,kills:G.kills,night:G.night,gold:G.goldRun});
+  endCard(won,rec);
+}
+function endCard(won,rec){
+  const mp=!!NET.role,host=NET.role!=='client';
+  const s=won?STORY.win:{ico:'💀',t:"Chiroq o'chdi…",x:`${G.night+1}-tunda devlar ${mp?'jamoani':'seni'} yengdi. Do'kondan kuch sotib ol va qayta urin — har safar kuchliroq bo'lasan!`};
   let vs='';
-  if(G.rival)vs=G.score>G.rival.score?`<div class="vs" style="color:#7dffb0;border-color:#7dffb0">🏆 ${esc(G.rival.name)}ni yengdingiz! (${G.score} : ${G.rival.score})</div>`:`<div class="vs">😤 ${esc(G.rival.name)} hali oldinda (${G.rival.score} : ${G.score})</div>`;
+  if(!mp&&G.rival)vs=G.score>G.rival.score?`<div class="vs" style="color:#7dffb0;border-color:#7dffb0">🏆 ${esc(G.rival.name)}ni yengdingiz! (${G.score} : ${G.rival.score})</div>`:`<div class="vs">😤 ${esc(G.rival.name)} hali oldinda (${G.rival.score} : ${G.score})</div>`;
   $('endCard').innerHTML=`<div class="ico">${s.ico}</div><h2>${s.t}</h2><p>${s.x}</p><div class="big">${G.score}</div>
     <div class="stats"><div>${rec?'🎉 Yangi rekord!':'🏅 Rekord: '+best}</div><div>☠️ ${G.kills} dev</div><div>⭐ ${G.lvl}-daraja</div><div>💰 +${G.goldRun}</div></div>${vs}
-    <button class="btn" id="again">🔄 Qayta jang</button><button class="btn alt" id="toShop">🛒 Do'kon (💰 ${gold})</button><button class="btn grn" id="chal">⚔️ Do'stni chaqirish</button>`;
-  $('again').onclick=newGame;$('toShop').onclick=()=>openShop('end');$('chal').onclick=share;
+    ${host?`<button class="btn" id="again">${mp?'🔄 Xonaga qaytish':'🔄 Qayta jang'}</button>`:`<div class="sub">Xona egasi yangi o'yin boshlashini kuting…</div>`}
+    <button class="btn alt" id="toShop">🛒 Do'kon (💰 ${gold})</button>${mp?`<button class="btn alt" id="leave">🚪 Chiqish</button>`:`<button class="btn grn" id="chal">⚔️ Do'stni chaqirish</button>`}`;
+  if(host)$('again').onclick=mp?backToLobby:newGame;
+  $('toShop').onclick=()=>openShop('end');
+  if(mp)$('leave').onclick=toMenu;else $('chal').onclick=share;
   show('end');
 }
+function toMenu(){netClose();G.mode='menu';G.E=[];G.A=[];G.gems=[];$('hud').classList.remove('on');menuInit();show('menu');}
 function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /* ---------- Do'kon ---------- */
@@ -538,11 +602,15 @@ function heroFig(c,sk,fx,fy,ph,mv,t){
   c.strokeStyle='#ffe9a8';c.lineWidth=1.3;c.beginPath();c.moveTo(bx-2,0);c.lineTo(22,0);c.stroke();c.fillStyle='#fff';c.beginPath();c.moveTo(24.5,0);c.lineTo(21,-2);c.lineTo(21,2);c.fill();
   c.restore();
 }
-function drawHero(){
-  const x=P.x,y=P.y,mv=(Math.hypot(joy.x+key.r-key.l,joy.y+key.d-key.u)>.08&&G.mode==='play');
+const skinOf=p=>SKINS.find(s=>s.id===p.skin)||SKINS[0];
+function drawHero(p){
+  const x=p.x,y=p.y;
   ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(x,y+14,12,4.5,0,0,6.283);ctx.fill();
-  if(P.inv>0&&Math.floor(G.t*16)%2)return;
-  ctx.save();ctx.translate(x,y);ctx.scale(1.12,1.12);heroFig(ctx,curSkin(),P.fx,P.fy,P.walk,mv,G.t);ctx.restore();
+  if(!(p.inv>0&&Math.floor(G.t*16)%2)){ctx.save();ctx.translate(x,y);ctx.scale(1.12,1.12);heroFig(ctx,skinOf(p),p.fx,p.fy,p.walk,p.mv&&G.mode==='play',G.t);ctx.restore();}
+  if(PL.length>1){
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='800 8px sans-serif';ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillText(p===P?'Siz':p.name,x+.6,y-37.4);ctx.fillStyle=p===P?'#ffd35c':'#fff';ctx.fillText(p===P?'Siz':p.name,x,y-38);
+    ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(x-13,y-32,26,3.4);ctx.fillStyle=p===P?'#7dffb0':'#ff5a4d';ctx.fillRect(x-13,y-32,26*Math.max(0,p.hp/p.maxhp),3.4);
+  }
 }
 function render(){
   ctx.setTransform(DPR,0,0,DPR,0,0);
@@ -551,18 +619,19 @@ function render(){
   let sx=0,sy=0;if(G.shake>0){sx=(Math.random()-.5)*14*G.shake;sy=(Math.random()-.5)*14*G.shake;}
   ctx.translate(W/2+sx,H/2+sy);ctx.scale(S,S);ctx.translate(-P.x,-P.y);
   ground();
-  const U=G.U,play=G.mode==='play'||G.mode==='levelup';
-  if(U.fire&&play){const rad=46+11*U.fire,g=ctx.createRadialGradient(P.x,P.y,rad*.3,P.x,P.y,rad);g.addColorStop(0,'rgba(255,120,30,0)');g.addColorStop(.8,'rgba(255,110,30,.16)');g.addColorStop(1,'rgba(255,200,60,.35)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(P.x,P.y,rad+Math.sin(G.t*12)*1.5,0,6.283);ctx.fill();}
+  const U=G.U,play=G.mode==='play'||G.mode==='levelup',live=PL.filter(p=>p.alive);
+  if(G.pvp){ctx.strokeStyle='#ffd35c';ctx.lineWidth=4;ctx.setLineDash([14,10]);ctx.strokeRect(-ARENA-14,-ARENA-14,ARENA*2+28,ARENA*2+28);ctx.setLineDash([]);ctx.fillStyle='rgba(255,211,92,.04)';ctx.fillRect(-ARENA-14,-ARENA-14,ARENA*2+28,ARENA*2+28);}
+  if(U.fire&&play&&!G.pvp)for(const p of live){const rad=46+11*U.fire,g=ctx.createRadialGradient(p.x,p.y,rad*.3,p.x,p.y,rad);g.addColorStop(0,'rgba(255,120,30,0)');g.addColorStop(.8,'rgba(255,110,30,.16)');g.addColorStop(1,'rgba(255,200,60,.35)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,rad+Math.sin(G.t*12)*1.5,0,6.283);ctx.fill();}
   for(const g of G.gems){
     if(g.k==='gem'){const s=g.v>=5?5.5:3.8;ctx.fillStyle=g.v>=5?'#ffd35c':'#55e6ff';ctx.beginPath();ctx.moveTo(g.x,g.y-s);ctx.lineTo(g.x+s*.8,g.y);ctx.lineTo(g.x,g.y+s);ctx.lineTo(g.x-s*.8,g.y);ctx.fill();ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillRect(g.x-1,g.y-s*.6,1.6,1.6);}
     else if(g.k==='coin'){ctx.fillStyle='#b8860b';ctx.beginPath();ctx.arc(g.x,g.y,5,0,6.283);ctx.fill();ctx.fillStyle='#ffd35c';ctx.beginPath();ctx.arc(g.x,g.y-.6,4,0,6.283);ctx.fill();}
     else{ctx.fillStyle='#ff4d5e';ctx.beginPath();ctx.arc(g.x-3,g.y-2,3.6,0,6.283);ctx.arc(g.x+3,g.y-2,3.6,0,6.283);ctx.fill();ctx.beginPath();ctx.moveTo(g.x-6.3,g.y-.4);ctx.lineTo(g.x,g.y+7);ctx.lineTo(g.x+6.3,g.y-.4);ctx.fill();}
   }
-  const list=G.E.slice().sort((a,b)=>a.y-b.y);let heroDrawn=false;
-  for(const e of list){if(!heroDrawn&&e.y>P.y){if(G.mode!=='over')drawHero();heroDrawn=true;}drawEnemy(e);}
-  if(!heroDrawn&&G.mode!=='over')drawHero();
-  if(U.blade&&play){const L=U.blade,n=L+1,rad=50+(L>=5?16:L*3);
-    for(let i=0;i<n;i++){const a=G.t*3.3+i*6.283/n,bx=P.x+Math.cos(a)*rad,by=P.y+Math.sin(a)*rad;ctx.save();ctx.translate(bx,by);ctx.rotate(a+1.57+G.t*9);ctx.fillStyle='rgba(180,220,255,.25)';ctx.beginPath();ctx.arc(0,0,10,0,6.283);ctx.fill();ctx.fillStyle='#e9f3ff';ctx.beginPath();ctx.moveTo(0,-11);ctx.lineTo(3,0);ctx.lineTo(0,11);ctx.lineTo(-3,0);ctx.fill();ctx.fillStyle='#8a5a2b';ctx.fillRect(-4,-1,8,2);ctx.restore();}}
+  const list=G.E.slice().sort((a,b)=>a.y-b.y);
+  for(const e of list)drawEnemy(e);
+  for(const p of live.slice().sort((a,b)=>a.y-b.y))drawHero(p);
+  if(U.blade&&play&&!G.pvp)for(const p of live){const L=U.blade,n=L+1,rad=50+(L>=5?16:L*3);
+    for(let i=0;i<n;i++){const a=G.t*3.3+i*6.283/n,bx=p.x+Math.cos(a)*rad,by=p.y+Math.sin(a)*rad;ctx.save();ctx.translate(bx,by);ctx.rotate(a+1.57+G.t*9);ctx.fillStyle='rgba(180,220,255,.25)';ctx.beginPath();ctx.arc(0,0,10,0,6.283);ctx.fill();ctx.fillStyle='#e9f3ff';ctx.beginPath();ctx.moveTo(0,-11);ctx.lineTo(3,0);ctx.lineTo(0,11);ctx.lineTo(-3,0);ctx.fill();ctx.fillStyle='#8a5a2b';ctx.fillRect(-4,-1,8,2);ctx.restore();}}
   ctx.strokeStyle='#ffe9a8';ctx.lineWidth=2.2;ctx.lineCap='round';
   for(const a of G.A){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(a.x-a.vx*.035,a.y-a.vy*.035);ctx.stroke();}
   for(const f of G.fx){if(f.k==='bolt'){ctx.strokeStyle='rgba(190,230,255,'+Math.min(1,f.life*8)+')';ctx.lineWidth=3;ctx.beginPath();let x=f.x,y=f.y;ctx.moveTo(x,y);for(let i=1;i<=7;i++){x=f.x+Math.sin(f.seed+i*2.3)*12;y=f.y-i*45;ctx.lineTo(x,y);}ctx.stroke();ctx.fillStyle='rgba(190,230,255,'+f.life*2.5+')';ctx.beginPath();ctx.arc(f.x,f.y,36,0,6.283);ctx.fill();}}
@@ -593,6 +662,183 @@ window.addEventListener('keydown',e=>{const k=KM[e.key];if(k)key[k]=1;if(G.mode=
 window.addEventListener('keyup',e=>{const k=KM[e.key];if(k)key[k]=0;});
 document.addEventListener('contextmenu',e=>e.preventDefault());
 
+/* ---------- Ko'p o'yinchili rejim (to'g'ridan-to'g'ri ulanish) ---------- */
+function mpMsg(s){$('mpMsg').textContent=s||'';}
+function lobbyName(){try{const u=inTG()&&TG().initDataUnsafe.user;if(u&&u.first_name)return u.first_name.slice(0,12);}catch(e){}let n=store.get('dev_name','');if(!n){n='Botir'+((Math.random()*90+10)|0);store.set('dev_name',n);}return n;}
+function netClose(){const pr=NET.peer;NET.role=null;NET.peer=null;NET.conns=[];NET.conn=null;NET.lobby=[];NET.started=false;NET.live=false;PL=[P];P.id=0;G.pvp=false;$('wait').style.display='none';try{pr&&pr.destroy();}catch(e){}}
+function bcast(m){for(const c of NET.conns)if(c.open)try{c.send(m);}catch(e){}}
+function mkCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<5;i++)s+=A[(Math.random()*A.length)|0];return s;}
+function openMP(){netClose();mpMsg('');drawMP();show('mp');}
+function drawMP(){
+  const b=$('mpBody');
+  if(!NET.role){
+    b.innerHTML=`<button class="btn" id="mkCoop">🛡️ Devlarga qarshi birga<small>5 kishigacha · xona ochish</small></button><button class="btn alt" id="mkPvp">🏹 Kamonchilar jangi<small>5 kishigacha · xona ochish</small></button><div class="sub">— yoki do'stingiz xonasiga kiring —</div><input id="codeIn" maxlength="5" placeholder="KOD" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn grn" id="joinBtn">➡️ Xonaga kirish</button>`;
+    $('mkCoop').onclick=()=>hostRoom('coop');$('mkPvp').onclick=()=>hostRoom('pvp');$('joinBtn').onclick=()=>joinRoom($('codeIn').value);
+    return;
+  }
+  const host=NET.role==='host';
+  b.innerHTML=`<div class="sub">${NET.mode==='pvp'?'🏹 Kamonchilar jangi':'🛡️ Devlarga qarshi birga'}</div><div class="code">${esc(NET.code)}</div><div class="sub">Do'stlaringiz shu kodni kiritsin yoki havolani yuboring (${NET.lobby.length}/5)</div>`+
+    NET.lobby.map(p=>`<div class="pl">${p.id===0?'👑 ':''}${esc(p.name)}${p.id===NET.myId&&!host?' (siz)':''}</div>`).join('')+
+    (host?`<button class="btn grn" id="inv">📨 Havolani yuborish</button><button class="btn" id="go">▶ Boshlash</button>`:`<div class="sub">Xona egasi boshlashini kuting…</div>`);
+  if(host){$('inv').onclick=invite;$('go').onclick=startMP;}
+}
+function invite(){
+  const url=APP_LINK?(APP_LINK+'?startapp=r_'+NET.code):(location.origin+location.pathname+'?r='+NET.code);
+  const text=`👹 «Devlar tuni»da xonamga kir! Kod: ${NET.code}`;
+  const link='https://t.me/share/url?url='+encodeURIComponent(url)+'&text='+encodeURIComponent(text);
+  try{if(inTG()){TG().openTelegramLink(link);return;}}catch(e){}
+  if(navigator.share){navigator.share({text,url}).catch(()=>{});}else window.open(link,'_blank');
+}
+function needPeer(cb){let n=0;const go=()=>{if(window.Peer)cb();else if(n++<50){mpMsg('Yuklanmoqda…');setTimeout(go,200);}else mpMsg("Tarmoq kutubxonasi yuklanmadi. Internetni tekshirib, qayta urining.");};go();}
+function hostRoom(mode){
+  if(!window.Peer){needPeer(()=>hostRoom(mode));return;}
+  netClose();NET.role='host';NET.mode=mode;NET.code=mkCode();NET.nextId=1;NET.myId=0;NET.lobby=[{id:0,name:lobbyName(),skin:skinId}];
+  mpMsg('Xona ochilmoqda…');
+  const peer=NET.peer=new Peer('devtuni-'+NET.code);
+  peer.on('open',()=>{mpMsg('');});
+  peer.on('error',e=>{if(peer!==NET.peer)return;if(e.type==='unavailable-id')hostRoom(mode);else if(e.type!=='peer-unavailable')mpMsg('Tarmoq xatosi: '+e.type);});
+  peer.on('connection',c=>{NET.conns.push(c);c.on('data',m=>hostData(c,m));c.on('close',()=>dropConn(c));});
+  drawMP();
+}
+function hostData(c,m){
+  if(!m||typeof m!=='object')return;
+  if(m.t==='hello'){
+    if(c.pid)return;
+    if(NET.started){c.send({t:'no',why:"O'yin allaqachon boshlangan"});return;}
+    if(NET.lobby.length>=5){c.send({t:'no',why:"Xona to'la"});return;}
+    c.pid=NET.nextId++;NET.lobby.push({id:c.pid,name:String(m.name||'Mehmon').slice(0,12),skin:String(m.skin||'guard').slice(0,12)});
+    c.send({t:'you',id:c.pid});sendLobby();
+  }else if(m.t==='i'){const p=PL.find(q=>q.id===c.pid);if(p){p.ix=Math.max(-1,Math.min(1,+m.x||0));p.iy=Math.max(-1,Math.min(1,+m.y||0));}}
+}
+function sendLobby(){bcast({t:'lobby',mode:NET.mode,code:NET.code,players:NET.lobby});if($('mp').classList.contains('on'))drawMP();}
+function dropConn(c){
+  if(NET.role!=='host')return;
+  NET.conns=NET.conns.filter(x=>x!==c);NET.lobby=NET.lobby.filter(p=>p.id!==c.pid);
+  const p=PL.find(q=>q.id===c.pid);if(p&&p!==P){PL=PL.filter(q=>q!==p);banner(p.name+' chiqib ketdi',1800);if(G.pvp&&G.mode==='play'&&PL.length<2){pvpEnd(P);return;}}
+  if(!NET.started)sendLobby();
+}
+function backToLobby(){NET.started=false;G.mode='menu';G.E=[];G.A=[];G.gems=[];G.pvp=false;$('hud').classList.remove('on');sendLobby();mpMsg('');drawMP();show('mp');}
+function startMP(){
+  if(NET.mode==='pvp'&&NET.lobby.length<2){mpMsg("Jang uchun kamida 2 kishi kerak");return;}
+  NET.started=true;P.skin=skinId;
+  PL=NET.lobby.map(l=>{const p=l.id===0?P:mkPlayer(l.id,l.name,l.skin);p.id=l.id;p.name=l.name;p.skin=l.skin;return p;});
+  bcast({t:'start',mode:NET.mode,players:NET.lobby});
+  if(NET.mode==='pvp')startPvp();else newGame();
+}
+function startPvp(){
+  resetG();G.pvp=true;PL.forEach((p,i)=>{resetPlayer(p,i,PL.length);p.maxhp=p.hp=100;respawn(p);});
+  G.mode='play';show(null);$('hud').classList.add('on');hud();hudTime();banner('🏹 Jang boshlandi!',2000);
+}
+function pvpEnd(w){
+  G.mode='over';const rank=PL.slice().sort((a,b)=>b.kills-a.kills).map(p=>[p.id,p.name,p.kills]);
+  bcast({t:'end',pvp:1,rank,win:w.id});pvpCard(rank,w.id);
+}
+function pvpCard(rank,winId){
+  const me=winId===P.id,host=NET.role==='host';$('hud').classList.remove('on');
+  if(me){sfx.win();hap('ok');gold+=20;store.set('dev_gold',gold);}else sfx.lose();
+  $('endCard').innerHTML=`<div class="ico">${me?'🏆':'🏹'}</div><h2>${me?"G'alaba!":esc((rank.find(r=>r[0]===winId)||[0,'?'])[1])+" g'olib bo'ldi"}</h2>${me?'<p>+20 💰 mukofot</p>':''}`+
+    rank.map((r,i)=>`<div class="pl">${i+1}. ${esc(r[1])}${r[0]===P.id?' (siz)':''} — ${r[2]} 🏹</div>`).join('')+
+    (host?`<button class="btn" id="again">🔄 Xonaga qaytish</button>`:`<div class="sub">Xona egasi yangi o'yin boshlashini kuting…</div>`)+`<button class="btn alt" id="leave">🚪 Chiqish</button>`;
+  if(host)$('again').onclick=backToLobby;$('leave').onclick=toMenu;show('end');
+}
+function snap(){
+  const r=Math.round;
+  return{t:'s',m:G.mode,pv:G.pvp?1:0,n:G.night,nt:r(G.nt),lv:G.lvl,xp:G.xp,nd:G.need,k:G.kills,U:G.U,bd:G.bossDone?1:0,sp:r(speed()),
+    p:PL.map(p=>[p.id,r(p.x),r(p.y),+p.fx.toFixed(2),+p.fy.toFixed(2),Math.ceil(p.hp),p.maxhp,p.alive?1:0,p.mv?1:0,p.inv>0?1:0,p.kills]),
+    e:G.E.map(e=>[e.id,r(e.x),r(e.y),ETL.indexOf(e.type),r(e.hp/e.maxhp*100),e.boss?(e.state==='aim'?1:e.state==='dash'?2:0):0,e.boss?+e.dx.toFixed(2):0,e.boss?+e.dy.toFixed(2):0]),
+    a:G.A.map(a=>[r(a.x),r(a.y),r(a.vx),r(a.vy)]),
+    g:G.gems.map(g=>[r(g.x),r(g.y),g.k==='gem'?(g.v>=5?1:0):g.k==='coin'?2:3]),
+    f:G.fx.filter(f=>f.life>.09).map(f=>[r(f.x),r(f.y)])};
+}
+function netTick(dt){NET.sendAcc+=dt;if(NET.sendAcc>=.08){NET.sendAcc=0;if(NET.conns.length)bcast(snap());}}
+function joinRoom(code){
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length!==5){mpMsg("Kod 5 ta belgidan iborat bo'ladi");return;}
+  if(!window.Peer){needPeer(()=>joinRoom(code));return;}
+  netClose();mpMsg('Ulanmoqda…');
+  const peer=NET.peer=new Peer();
+  peer.on('error',e=>{if(peer!==NET.peer)return;const msg=e.type==='peer-unavailable'?"Bunday xona topilmadi":'Tarmoq xatosi: '+e.type;netClose();drawMP();mpMsg(msg);});
+  peer.on('open',()=>{
+    const c=NET.conn=peer.connect('devtuni-'+code,{reliable:true});
+    c.on('open',()=>{NET.role='client';NET.code=code;c.send({t:'hello',name:lobbyName(),skin:skinId});mpMsg('');});
+    c.on('data',clientData);
+    c.on('close',()=>{if(peer===NET.peer&&NET.role==='client'){toMenu();banner('Aloqa uzildi',2500);}});
+  });
+}
+function clientData(m){
+  if(!m||typeof m!=='object')return;
+  if(m.t==='you')NET.myId=m.id;
+  else if(m.t==='no'){const w=m.why;netClose();drawMP();mpMsg(String(w||'Kirish rad etildi'));}
+  else if(m.t==='lobby'){NET.mode=m.mode;NET.lobby=m.players||[];NET.code=m.code;if(G.mode!=='play'||!NET.live){G.mode='menu';G.E=[];G.A=[];G.gems=[];$('hud').classList.remove('on');$('wait').style.display='none';drawMP();show('mp');}}
+  else if(m.t==='start'){
+    resetG();G.pvp=m.mode==='pvp';P.skin=skinId;
+    PL=m.players.map(l=>{const p=l.id===NET.myId?P:mkPlayer(l.id,l.name,l.skin);p.id=l.id;p.name=l.name;p.skin=l.skin;p.seen=0;return p;});
+    PL.forEach((p,i)=>resetPlayer(p,i,PL.length));NET.live=true;
+    G.mode='play';show(null);$('hud').classList.add('on');hud();hudTime();banner(G.pvp?'🏹 Jang boshlandi!':NIGHTS[0].name,2200);
+  }
+  else if(m.t==='s')applySnap(m);
+  else if(m.t==='end'){
+    NET.live=false;$('wait').style.display='none';G.mode='over';
+    if(m.pvp){pvpCard(m.rank,m.win);return;}
+    $('hud').classList.remove('on');G.score=m.score;G.kills=m.kills;G.night=m.night;G.goldRun=m.gold|0;gold+=G.goldRun;store.set('dev_gold',gold);
+    const rec=G.score>best;if(rec){best=G.score;store.set('dev_best',best);}
+    if(m.won){sfx.win();hap('ok');}else sfx.lose();endCard(!!m.won,rec);
+  }
+}
+function applySnap(s){
+  if(!NET.live)return;
+  const nightCh=s.n!==G.night;
+  G.pvp=!!s.pv;G.night=s.n;G.nt=s.nt;G.lvl=s.lv;G.xp=s.xp;G.need=s.nd;G.kills=s.k;G.U=s.U||{bow:1};G.bossDone=!!s.bd;NET.sp=s.sp||128;
+  if(nightCh&&!G.pvp)banner(NIGHTS[s.n].name,2200);
+  for(const a of s.p){const p=PL.find(q=>q.id===a[0]);if(!p)continue;
+    if(p===P&&a[5]<p.hp-.5&&p.alive){G.shake=.3;G.flash=.3;sfx.hurt();hap('heavy');}
+    const d=Math.hypot(a[1]-p.x,a[2]-p.y);if(!p.seen||d>160||(!p.alive&&a[7])){p.x=a[1];p.y=a[2];p.seen=1;}
+    p.tx=a[1];p.ty=a[2];if(p!==P||!a[8]){p.fx=a[3];p.fy=a[4];}else{p.fx=a[3];p.fy=a[4];}
+    p.hp=a[5];p.maxhp=a[6];if(p.alive&&!a[7])burst(p.x,p.y,'#ffd35c',26,160);p.alive=!!a[7];p.mv=!!a[8];p.inv=a[9]?.25:0;p.kills=a[10];}
+  PL=PL.filter(p=>p===P||s.p.some(a=>a[0]===p.id));
+  const old=new Map(G.E.map(e=>[e.id,e])),E=[];
+  for(const a of s.e){let e=old.get(a[0]);
+    if(!e){const type=ETL[a[3]]||'imp',T=ET[type];
+      e=type==='boss'?{id:a[0],type,boss:true,x:a[1],y:a[2],r:34+4*s.n,c:NIGHTS[s.n].bc,o:NIGHTS[s.n].bo,seed:0,flash:0,maxhp:100,hp:100}
+        :{id:a[0],type,x:a[1],y:a[2],r:T.r,c:T.c,o:T.o,seed:Math.random()*6.283,flash:0,maxhp:100,hp:100};
+      if(e.boss){banner('👹 '+NIGHTS[s.n].boss+'!',2400);sfx.boss();}}
+    else old.delete(a[0]);
+    if(a[4]<e.hp)e.flash=.09;e.tx=a[1];e.ty=a[2];e.hp=a[4];e.state=['walk','aim','dash'][a[5]]||'walk';e.dx=a[6];e.dy=a[7];E.push(e);}
+  for(const e of old.values())burst(e.x,e.y,e.c,e.boss?50:8,e.boss?220:90);
+  G.E=E;G.boss=E.find(e=>e.boss)||null;
+  G.A=s.a.map(a=>({x:a[0],y:a[1],vx:a[2],vy:a[3]}));
+  G.gems=s.g.map(a=>({x:a[0],y:a[1],k:a[2]<2?'gem':a[2]===2?'coin':'heart',v:a[2]===1?5:1}));
+  for(const f of s.f)if(!G.fx.some(q=>q.x===f[0]&&q.y===f[1]))G.fx.push({k:'bolt',x:f[0],y:f[1],life:.18,seed:Math.random()*99});
+  const w=$('wait');
+  if(s.m==='levelup'){w.textContent='⏳ Xona egasi kuch tanlayapti…';w.style.display='block';}
+  else if(s.m==='story'){w.textContent='🌙 Keyingi tunga tayyorgarlik…';w.style.display='block';}
+  else w.style.display='none';
+  NET.frozen=s.m!=='play';
+  hud();hudTime();
+}
+function clientUpdate(dt){
+  if(G.mode!=='play'||!NET.live)return;
+  const ix=joy.x+(key.r-key.l),iy=joy.y+(key.d-key.u);
+  NET.inAcc+=dt;if(NET.inAcc>=.05&&NET.conn&&NET.conn.open){NET.inAcc=0;try{NET.conn.send({t:'i',x:+ix.toFixed(2),y:+iy.toFixed(2)});}catch(e){}}
+  const k=Math.min(1,dt*12);
+  for(const p of PL){
+    if(p===P&&p.alive&&!NET.frozen){let mx=ix,my=iy;const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml;}
+      if(ml>.08){p.x+=mx*NET.sp*dt;p.y+=my*NET.sp*dt;}const c=Math.min(1,dt*5);p.x+=(p.tx-p.x)*c;p.y+=(p.ty-p.y)*c;}
+    else{p.x+=(p.tx-p.x)*k;p.y+=(p.ty-p.y)*k;}
+    if(p.mv)p.walk+=dt*12;
+  }
+  for(const e of G.E){e.x+=(e.tx-e.x)*k;e.y+=(e.ty-e.y)*k;if(e.flash>0)e.flash-=dt;}
+  for(const a of G.A){a.x+=a.vx*dt;a.y+=a.vy*dt;}
+}
+$('mpBtn').onclick=openMP;
+$('mpBack').onclick=toMenu;
+function autoJoin(){
+  let c='';try{const sp=(inTG()&&TG().initDataUnsafe.start_param)||'';if(/^r_/.test(sp))c=sp.slice(2);}catch(e){}
+  if(!c)c=new URLSearchParams(location.search).get('r')||'';
+  if(!c)return;
+  openMP();joinRoom(c);
+}
+
 /* ---------- Telegram ---------- */
 function tgInit(){
   const t=TG();
@@ -604,7 +850,8 @@ function tgInit(){
 }
 menuInit();
 if(TG())tgInit();else window.addEventListener('load',tgInit);
-window.__G=G;window.__P=P;
+if(document.readyState==='complete')autoJoin();else window.addEventListener('load',autoJoin);
+window.__G=G;window.__P=P;window.__NET=NET;
 </script>
 </body>
 </html>
