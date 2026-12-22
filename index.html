@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Devlar tuni</title>
 <script async src="https://telegram.org/js/telegram-web-app.js"></script>
-<script async src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 html,body{height:100%;overflow:hidden;background:#141228;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#fff;touch-action:none;overscroll-behavior:none}
@@ -177,7 +176,7 @@ window.addEventListener('resize',resize);resize();
 
 const mkPlayer=(id,name,skin)=>({id,name,skin,x:0,y:0,tx:0,ty:0,r:11,hp:100,maxhp:100,fx:0,fy:1,walk:0,inv:0,ix:0,iy:0,mv:false,alive:true,cdBow:.3,cdFire:0,cdBolt:1,kills:0,dead:0});
 const P=mkPlayer(0,'','guard');let PL=[P],EID=0;
-const NET={role:null,peer:null,conns:[],conn:null,code:'',mode:'coop',lobby:[],sendAcc:0,inAcc:0,nextId:1,myId:0,started:false,live:false,sp:128};
+const NET={role:null,mq:null,gen:0,clients:{},cid:'',hb:null,endMsg:null,sn:0,code:'',mode:'coop',lobby:[],sendAcc:0,inAcc:0,nextId:1,myId:0,started:false,live:false,sp:128};
 const ARENA=340,PVP_WIN=5,ETL=['imp','bat','brute','boss'];
 const G={mode:'menu',t:0,nt:0,night:0,E:[],A:[],gems:[],parts:[],texts:[],fx:[],U:{},lvl:1,xp:0,need:7,kills:0,goldRun:0,boss:null,bossDone:false,endT:0,spawnAcc:0,shake:0,flash:0,cdBow:0,cdFire:0,cdBolt:0,dmgMul:1,rival:null,score:0};
 const joy={on:false,ox:0,oy:0,x:0,y:0},key={l:0,r:0,u:0,d:0};
@@ -665,13 +664,49 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
 /* ---------- Ko'p o'yinchili rejim (to'g'ridan-to'g'ri ulanish) ---------- */
 function mpMsg(s){$('mpMsg').textContent=s||'';}
 function lobbyName(){try{const u=inTG()&&TG().initDataUnsafe.user;if(u&&u.first_name)return u.first_name.slice(0,12);}catch(e){}let n=store.get('dev_name','');if(!n){n='Botir'+((Math.random()*90+10)|0);store.set('dev_name',n);}return n;}
-function netClose(){const pr=NET.peer;NET.role=null;NET.peer=null;NET.conns=[];NET.conn=null;NET.lobby=[];NET.started=false;NET.live=false;PL=[P];P.id=0;G.pvp=false;$('wait').style.display='none';try{pr&&pr.destroy();}catch(e){}}
-function bcast(m){for(const c of NET.conns)if(c.open)try{c.send(m);}catch(e){}}
-function mkCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<5;i++)s+=A[(Math.random()*A.length)|0];return s;}
+const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
+function MQ(url,onmsg,onopen,onclose){
+  let ws;try{ws=new WebSocket(url,'mqtt');}catch(e){setTimeout(()=>onclose&&onclose(false),0);return{sub(){},pub(){},close(){onclose=null;},open:false};}
+  ws.binaryType='arraybuffer';let buf=new Uint8Array(0),ping=null,pid=1,ok=false;const te=new TextEncoder(),td=new TextDecoder();
+  const str=x=>{const b=te.encode(x),o=new Uint8Array(b.length+2);o[0]=b.length>>8;o[1]=b.length&255;o.set(b,2);return o;};
+  const pkt=(h,parts)=>{let n=0;for(const q of parts)n+=q.length;const len=[];let x=n;do{let d=x%128;x=Math.floor(x/128);if(x>0)d|=128;len.push(d);}while(x>0);const o=new Uint8Array(1+len.length+n);o[0]=h;o.set(len,1);let i=1+len.length;for(const q of parts){o.set(q,i);i+=q.length;}return o;};
+  ws.onopen=()=>ws.send(pkt(0x10,[str('MQTT'),new Uint8Array([4,2,0,30]),str('dt'+Math.random().toString(36).slice(2,12))]));
+  ws.onmessage=ev=>{const d=new Uint8Array(ev.data),nb=new Uint8Array(buf.length+d.length);nb.set(buf);nb.set(d,buf.length);buf=nb;
+    for(;;){if(buf.length<2)return;let mul=1,len=0,i=1,b;do{if(i>=buf.length)return;b=buf[i++];len+=(b&127)*mul;mul*=128;}while(b&128);if(buf.length<i+len)return;
+      const type=buf[0]>>4,body=buf.subarray(i,i+len);
+      if(type===2){if(body[1]===0){ok=true;ping=setInterval(()=>{try{ws.send(new Uint8Array([0xC0,0]));}catch(e){}},20000);onopen&&onopen();}else ws.close();}
+      else if(type===3){const tl=(body[0]<<8)|body[1];try{onmsg(td.decode(body.subarray(2+tl)));}catch(e){console.error(e);}}
+      buf=buf.slice(i+len);}};
+  ws.onclose=()=>{clearInterval(ping);onclose&&onclose(ok);};ws.onerror=()=>{};
+  return{sub(t){ws.send(pkt(0x82,[new Uint8Array([0,(pid++%250)+1]),str(t),new Uint8Array([0])]));},
+    pub(t,x){if(ok&&ws.readyState===1&&ws.bufferedAmount<200000)try{ws.send(pkt(0x30,[str(t),te.encode(x)]));}catch(e){}},
+    close(){onclose=null;clearInterval(ping);try{ws.close();}catch(e){}},get open(){return ok&&ws.readyState===1;}};
+}
+const base=()=>'devtuni1/'+NET.code;
+function netOpen(bi,topic,onUp,onFail){
+  const gen=++NET.gen;let tries=0;
+  const next=()=>{if(gen!==NET.gen)return;if(++tries>6){onFail&&onFail();return;}setTimeout(go,tries<2?300:1500);};
+  const go=()=>{if(gen!==NET.gen)return;let opened=false;
+    const mq=NET.mq=MQ(BROKERS[bi],x=>{if(gen!==NET.gen)return;let m;try{m=JSON.parse(x);}catch(e){return;}NET.onmsg&&NET.onmsg(m);},
+      ()=>{if(gen!==NET.gen){mq.close();return;}opened=true;clearTimeout(to);tries=0;mq.sub(topic);onUp&&onUp();},
+      ()=>{clearTimeout(to);next();});
+    const to=setTimeout(()=>{if(!opened){mq.close();next();}},8000);};
+  go();
+}
+function netClose(){
+  const mq=NET.mq;
+  if(mq&&mq.open){if(NET.role==='host')bcast({t:'no',why:'Xona yopildi'});else if(NET.role==='client')csend({t:'bye'});}
+  NET.gen++;clearInterval(NET.hb);NET.hb=null;NET.role=null;NET.mq=null;NET.onmsg=null;NET.clients={};NET.lobby=[];NET.started=false;NET.live=false;NET.endMsg=null;NET.myId=0;
+  PL=[P];P.id=0;G.pvp=false;$('wait').style.display='none';
+  if(mq)setTimeout(()=>mq.close(),300);
+}
+function bcast(m){if(m.t==='end')NET.endMsg=m;if(NET.mq)NET.mq.pub(base()+'/d',JSON.stringify(m));}
+function csend(m){m.c=NET.cid;if(NET.mq)NET.mq.pub(base()+'/u',JSON.stringify(m));}
+function mkCode(bi){const A='ABCDEFGHJKLMNPQRSTUVWXYZ',D='23456789',F=bi?D:A,R=A+D;let s=F[(Math.random()*F.length)|0];for(let i=0;i<4;i++)s+=R[(Math.random()*R.length)|0];return s;}
 function openMP(){netClose();mpMsg('');drawMP();show('mp');}
 function drawMP(){
   const b=$('mpBody');
-  if(!NET.role){
+  if(!NET.role||NET.role==='joining'){
     b.innerHTML=`<button class="btn" id="mkCoop">🛡️ Devlarga qarshi birga<small>5 kishigacha · xona ochish</small></button><button class="btn alt" id="mkPvp">🏹 Kamonchilar jangi<small>5 kishigacha · xona ochish</small></button><div class="sub">— yoki do'stingiz xonasiga kiring —</div><input id="codeIn" maxlength="5" placeholder="KOD" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn grn" id="joinBtn">➡️ Xonaga kirish</button>`;
     $('mkCoop').onclick=()=>hostRoom('coop');$('mkPvp').onclick=()=>hostRoom('pvp');$('joinBtn').onclick=()=>joinRoom($('codeIn').value);
     return;
@@ -689,39 +724,44 @@ function invite(){
   try{if(inTG()){TG().openTelegramLink(link);return;}}catch(e){}
   if(navigator.share){navigator.share({text,url}).catch(()=>{});}else window.open(link,'_blank');
 }
-function needPeer(cb){let n=0;const go=()=>{if(window.Peer)cb();else if(n++<50){mpMsg('Yuklanmoqda…');setTimeout(go,200);}else mpMsg("Tarmoq kutubxonasi yuklanmadi. Internetni tekshirib, qayta urining.");};go();}
-function hostRoom(mode){
-  if(!window.Peer){needPeer(()=>hostRoom(mode));return;}
-  netClose();NET.role='host';NET.mode=mode;NET.code=mkCode();NET.nextId=1;NET.myId=0;NET.lobby=[{id:0,name:lobbyName(),skin:skinId}];
-  mpMsg('Xona ochilmoqda…');
-  const peer=NET.peer=new Peer('devtuni-'+NET.code);
-  peer.on('open',()=>{mpMsg('');});
-  peer.on('disconnected',()=>{setTimeout(()=>{if(peer===NET.peer&&!peer.destroyed&&peer.disconnected)try{peer.reconnect();}catch(e){}},800);});
-  peer.on('error',e=>{if(peer!==NET.peer)return;if(e.type==='unavailable-id'&&!NET.conns.length&&!peer.open)hostRoom(mode);else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'||e.type==='socket-closed'){mpMsg('Internet uzildi, qayta ulanmoqda…');setTimeout(()=>{if(peer===NET.peer&&!peer.destroyed&&peer.disconnected)try{peer.reconnect();}catch(x){}},1500);}else if(e.type!=='peer-unavailable'&&e.type!=='unavailable-id')mpMsg('Tarmoq xatosi: '+e.type);});
-  peer.on('connection',c=>{NET.conns.push(c);c.on('data',m=>hostData(c,m));c.on('close',()=>dropConn(c));});
-  drawMP();
+function hostRoom(mode,bi){
+  bi=bi||0;netClose();NET.role='host';NET.mode=mode;NET.code=mkCode(bi);NET.nextId=1;NET.myId=0;NET.lobby=[{id:0,name:lobbyName(),skin:skinId}];
+  NET.clients={};NET.ready=false;NET.onmsg=hostData;NET.beatT=Date.now();mpMsg('Xona ochilmoqda…');
+  netOpen(bi,base()+'/u',()=>{NET.ready=true;mpMsg('');},()=>{if(!NET.ready&&bi+1<BROKERS.length)hostRoom(mode,bi+1);else mpMsg("Serverga ulanib bo'lmadi. Internetni tekshiring.");});
+  NET.hb=setInterval(hostBeat,1000);drawMP();
 }
-function hostData(c,m){
-  if(!m||typeof m!=='object')return;
+function hostBeat(){
+  if(NET.role!=='host')return;const now=Date.now(),slept=now-NET.beatT>3000;NET.beatT=now;
+  for(const c in NET.clients){const cl=NET.clients[c];if(slept)cl.last=now;else if(now-cl.last>(NET.started?12000:40000))dropClient(c);}
+  if(!NET.started)bcast({t:'lobby',mode:NET.mode,code:NET.code,players:NET.lobby});else if(NET.endMsg)bcast(NET.endMsg);
+}
+function hostData(m){
+  if(!m||typeof m!=='object'||typeof m.c!=='string'||NET.role!=='host')return;
+  const c=m.c.slice(0,16),cl=NET.clients[c],now=Date.now();
   if(m.t==='hello'){
-    if(c.pid)return;
-    if(NET.started){c.send({t:'no',why:"O'yin allaqachon boshlangan"});return;}
-    if(NET.lobby.length>=5){c.send({t:'no',why:"Xona to'la"});return;}
-    c.pid=NET.nextId++;NET.lobby.push({id:c.pid,name:String(m.name||'Mehmon').slice(0,12),skin:String(m.skin||'guard').slice(0,12)});
-    c.send({t:'you',id:c.pid});sendLobby();
-  }else if(m.t==='i'){const p=PL.find(q=>q.id===c.pid);if(p){p.ix=Math.max(-1,Math.min(1,+m.x||0));p.iy=Math.max(-1,Math.min(1,+m.y||0));}}
+    if(cl){cl.last=now;bcast({t:'you',to:c,id:cl.pid});return;}
+    if(NET.started){bcast({t:'no',to:c,why:"O'yin allaqachon boshlangan"});return;}
+    if(NET.lobby.length>=5){bcast({t:'no',to:c,why:"Xona to'la"});return;}
+    const pid=NET.nextId++;NET.clients[c]={pid,last:now};NET.lobby.push({id:pid,name:String(m.name||'Mehmon').slice(0,12),skin:String(m.skin||'guard').slice(0,12)});
+    bcast({t:'you',to:c,id:pid});sendLobby();return;
+  }
+  if(!cl){if(m.t!=='bye')bcast({t:'no',to:c,why:'Xonadan uzildingiz. Qayta kiring.'});return;}
+  cl.last=now;
+  if(m.t==='i'){const p=PL.find(q=>q.id===cl.pid);if(p){p.ix=Math.max(-1,Math.min(1,+m.x||0));p.iy=Math.max(-1,Math.min(1,+m.y||0));}}
+  else if(m.t==='bye')dropClient(c);
+  else if(m.t==='sync'){if(NET.started&&(G.mode==='play'||G.mode==='levelup'||G.mode==='story'))bcast({t:'start',to:c,mode:NET.mode,players:NET.lobby});}
 }
 function sendLobby(){bcast({t:'lobby',mode:NET.mode,code:NET.code,players:NET.lobby});if($('mp').classList.contains('on'))drawMP();}
-function dropConn(c){
-  if(NET.role!=='host')return;
-  NET.conns=NET.conns.filter(x=>x!==c);NET.lobby=NET.lobby.filter(p=>p.id!==c.pid);
-  const p=PL.find(q=>q.id===c.pid);if(p&&p!==P){PL=PL.filter(q=>q!==p);banner(p.name+' chiqib ketdi',1800);if(G.pvp&&G.mode==='play'&&PL.length<2){pvpEnd(P);return;}}
+function dropClient(c){
+  const cl=NET.clients[c];if(!cl||NET.role!=='host')return;
+  delete NET.clients[c];NET.lobby=NET.lobby.filter(p=>p.id!==cl.pid);
+  const p=PL.find(q=>q.id===cl.pid);if(p&&p!==P){PL=PL.filter(q=>q!==p);banner(p.name+' chiqib ketdi',1800);if(G.pvp&&G.mode==='play'&&PL.length<2){pvpEnd(P);return;}}
   if(!NET.started)sendLobby();
 }
-function backToLobby(){NET.started=false;G.mode='menu';G.E=[];G.A=[];G.gems=[];G.pvp=false;$('hud').classList.remove('on');sendLobby();mpMsg('');drawMP();show('mp');}
+function backToLobby(){NET.started=false;NET.endMsg=null;G.mode='menu';G.E=[];G.A=[];G.gems=[];G.pvp=false;$('hud').classList.remove('on');sendLobby();mpMsg('');drawMP();show('mp');}
 function startMP(){
   if(NET.mode==='pvp'&&NET.lobby.length<2){mpMsg("Jang uchun kamida 2 kishi kerak");return;}
-  NET.started=true;P.skin=skinId;
+  NET.started=true;NET.endMsg=null;P.skin=skinId;
   PL=NET.lobby.map(l=>{const p=l.id===0?P:mkPlayer(l.id,l.name,l.skin);p.id=l.id;p.name=l.name;p.skin=l.skin;return p;});
   bcast({t:'start',mode:NET.mode,players:NET.lobby});
   if(NET.mode==='pvp')startPvp();else newGame();
@@ -744,44 +784,48 @@ function pvpCard(rank,winId){
 }
 function snap(){
   const r=Math.round;
-  return{t:'s',m:G.mode,pv:G.pvp?1:0,n:G.night,nt:r(G.nt),lv:G.lvl,xp:G.xp,nd:G.need,k:G.kills,U:G.U,bd:G.bossDone?1:0,sp:r(speed()),
+  const wg=(NET.sn++%3)===0;
+  const o={t:'s',m:G.mode,pv:G.pvp?1:0,n:G.night,nt:r(G.nt),lv:G.lvl,xp:G.xp,nd:G.need,k:G.kills,U:G.U,bd:G.bossDone?1:0,sp:r(speed()),
     p:PL.map(p=>[p.id,r(p.x),r(p.y),+p.fx.toFixed(2),+p.fy.toFixed(2),Math.ceil(p.hp),p.maxhp,p.alive?1:0,p.mv?1:0,p.inv>0?1:0,p.kills]),
-    e:G.E.map(e=>[e.id,r(e.x),r(e.y),ETL.indexOf(e.type),r(e.hp/e.maxhp*100),e.boss?(e.state==='aim'?1:e.state==='dash'?2:0):0,e.boss?+e.dx.toFixed(2):0,e.boss?+e.dy.toFixed(2):0]),
+    e:G.E.map(e=>e.boss?[e.id,r(e.x),r(e.y),3,r(e.hp/e.maxhp*100),e.state==='aim'?1:e.state==='dash'?2:0,+e.dx.toFixed(2),+e.dy.toFixed(2)]:[e.id,r(e.x),r(e.y),ETL.indexOf(e.type),r(e.hp/e.maxhp*100)]),
     a:G.A.map(a=>[r(a.x),r(a.y),r(a.vx),r(a.vy)]),
-    g:G.gems.map(g=>[r(g.x),r(g.y),g.k==='gem'?(g.v>=5?1:0):g.k==='coin'?2:3]),
-    f:G.fx.filter(f=>f.life>.09).map(f=>[r(f.x),r(f.y)])};
+    f:G.fx.filter(f=>f.life>.06).map(f=>[r(f.x),r(f.y)])};
+  if(wg)o.g=G.gems.map(g=>[r(g.x),r(g.y),g.k==='gem'?(g.v>=5?1:0):g.k==='coin'?2:3]);
+  return o;
 }
-function netTick(dt){NET.sendAcc+=dt;if(NET.sendAcc>=.08){NET.sendAcc=0;if(NET.conns.length)bcast(snap());}}
-function joinRoom(code,tryN){
-  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');tryN=tryN||0;
+function netTick(dt){NET.sendAcc+=dt;if(NET.sendAcc>=.11){NET.sendAcc=0;if(NET.started&&(G.mode==='play'||G.mode==='levelup'||G.mode==='story'))for(const c in NET.clients){bcast(snap());break;}}}
+function joinFail(msg){netClose();drawMP();mpMsg(msg);}
+function joinRoom(code){
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length!==5){mpMsg("Kod 5 ta belgidan iborat bo'ladi");return;}
-  if(!window.Peer){needPeer(()=>joinRoom(code));return;}
-  netClose();mpMsg(tryN?'Ulanmoqda… ('+(tryN+1)+'-urinish)':'Ulanmoqda…');
-  const peer=NET.peer=new Peer();let done=false;
-  const fail=msg=>{if(peer!==NET.peer||done)return;netClose();drawMP();mpMsg(msg);};
-  const retry=msg=>{if(peer!==NET.peer||done)return;if(tryN<2){try{peer.destroy();}catch(e){}NET.peer=null;mpMsg('Ulanmoqda… ('+(tryN+2)+'-urinish)');setTimeout(()=>{if(!NET.peer&&!NET.role&&$('mp').classList.contains('on'))joinRoom(code,tryN+1);},1800);}else fail(msg);};
-  setTimeout(()=>retry("Ulanib bo'lmadi. Tarmoq to'g'ridan-to'g'ri ulanishni o'tkazmayapti — Wi-Fi'da sinab ko'ring."),8000);
-  peer.on('error',e=>{if(e.type==='peer-unavailable')retry("Xona topilmadi. Xona egasi o'yinni ochiq tutib tursin va kodni tekshiring.");else retry('Tarmoq xatosi: '+e.type);});
-  peer.on('open',()=>{
-    const c=NET.conn=peer.connect('devtuni-'+code,{reliable:true});
-    c.on('open',()=>{done=true;NET.role='client';NET.code=code;c.send({t:'hello',name:lobbyName(),skin:skinId});mpMsg('');});
-    c.on('data',clientData);
-    c.on('close',()=>{if(peer===NET.peer&&NET.role==='client'){toMenu();banner('Aloqa uzildi',2500);}});
-  });
+  netClose();NET.role='joining';NET.code=code;NET.myId=0;NET.cid=Math.random().toString(36).slice(2,12);NET.onmsg=clientData;
+  NET.t0=NET.lastRx=NET.beatT=Date.now();NET.endSeen=false;NET.lobKey='';mpMsg('Ulanmoqda…');
+  const hello=()=>csend({t:'hello',name:lobbyName(),skin:skinId});
+  netOpen(/[2-9]/.test(code[0])?1:0,base()+'/d',hello,()=>joinFail("Serverga ulanib bo'lmadi. Internetni tekshiring."));
+  NET.hb=setInterval(()=>{
+    const now=Date.now();if(now-NET.beatT>3000){NET.lastRx=now;NET.t0=Math.max(NET.t0,now-6000);}NET.beatT=now;
+    if(NET.role==='joining'){if(now-NET.t0>12000)joinFail("Xona topilmadi. Kodni tekshiring; xona egasi o'yinni ochiq tutib tursin.");else hello();}
+    else if(NET.role==='client'){csend({t:'hb'});if(now-NET.lastRx>(NET.live?12000:45000)){toMenu();banner('Aloqa uzildi',2500);}}
+  },1000);
 }
 function clientData(m){
-  if(!m||typeof m!=='object')return;
-  if(m.t==='you')NET.myId=m.id;
-  else if(m.t==='no'){const w=m.why;netClose();drawMP();mpMsg(String(w||'Kirish rad etildi'));}
-  else if(m.t==='lobby'){NET.mode=m.mode;NET.lobby=m.players||[];NET.code=m.code;if(G.mode!=='play'||!NET.live){G.mode='menu';G.E=[];G.A=[];G.gems=[];$('hud').classList.remove('on');$('wait').style.display='none';drawMP();show('mp');}}
+  if(!m||typeof m!=='object'||(m.to&&m.to!==NET.cid))return;
+  if(NET.role==='joining'&&m.t!=='you'&&m.t!=='no')return;
+  if(NET.role!=='joining'&&NET.role!=='client')return;
+  NET.lastRx=Date.now();
+  if(m.t==='you'){if(NET.role==='joining'){NET.myId=m.id;NET.role='client';mpMsg('');}}
+  else if(m.t==='no'){const w=String(m.why||'Kirish rad etildi');toMenu();openMP();mpMsg(w);}
+  else if(m.t==='lobby'){const key=JSON.stringify(m);if(key===NET.lobKey&&$('mp').classList.contains('on'))return;NET.lobKey=key;NET.endSeen=false;NET.mode=m.mode;NET.lobby=m.players||[];if(!NET.lobby.some(l=>l.id===NET.myId)){toMenu();openMP();mpMsg('Xonadan uzildingiz. Qayta kiring.');return;}if(G.mode!=='play'||!NET.live){NET.live=false;G.mode='menu';G.E=[];G.A=[];G.gems=[];$('hud').classList.remove('on');$('wait').style.display='none';drawMP();show('mp');}}
   else if(m.t==='start'){
+    if(NET.live||!Array.isArray(m.players))return;NET.endSeen=false;NET.lobKey='';
     resetG();G.pvp=m.mode==='pvp';P.skin=skinId;
     PL=m.players.map(l=>{const p=l.id===NET.myId?P:mkPlayer(l.id,l.name,l.skin);p.id=l.id;p.name=l.name;p.skin=l.skin;p.seen=0;return p;});
     PL.forEach((p,i)=>resetPlayer(p,i,PL.length));NET.live=true;
     G.mode='play';show(null);$('hud').classList.add('on');hud();hudTime();banner(G.pvp?'🏹 Jang boshlandi!':NIGHTS[0].name,2200);
   }
-  else if(m.t==='s')applySnap(m);
+  else if(m.t==='s'){if(NET.live)applySnap(m);else if(!NET.endSeen&&Date.now()-(NET.syncT||0)>1500){NET.syncT=Date.now();csend({t:'sync'});}}
   else if(m.t==='end'){
+    if(NET.endSeen)return;NET.endSeen=true;
     NET.live=false;$('wait').style.display='none';G.mode='over';
     if(m.pvp){pvpCard(m.rank,m.win);return;}
     $('hud').classList.remove('on');G.score=m.score;G.kills=m.kills;G.night=m.night;G.goldRun=m.gold|0;gold+=G.goldRun;store.set('dev_gold',gold);
@@ -811,7 +855,7 @@ function applySnap(s){
   for(const e of old.values())burst(e.x,e.y,e.c,e.boss?50:8,e.boss?220:90);
   G.E=E;G.boss=E.find(e=>e.boss)||null;
   G.A=s.a.map(a=>({x:a[0],y:a[1],vx:a[2],vy:a[3]}));
-  G.gems=s.g.map(a=>({x:a[0],y:a[1],k:a[2]<2?'gem':a[2]===2?'coin':'heart',v:a[2]===1?5:1}));
+  if(s.g)G.gems=s.g.map(a=>({x:a[0],y:a[1],k:a[2]<2?'gem':a[2]===2?'coin':'heart',v:a[2]===1?5:1}));
   for(const f of s.f)if(!G.fx.some(q=>q.x===f[0]&&q.y===f[1]))G.fx.push({k:'bolt',x:f[0],y:f[1],life:.18,seed:Math.random()*99});
   const w=$('wait');
   if(s.m==='levelup'){w.textContent='⏳ Xona egasi kuch tanlayapti…';w.style.display='block';}
@@ -823,11 +867,11 @@ function applySnap(s){
 function clientUpdate(dt){
   if(G.mode!=='play'||!NET.live)return;
   const ix=joy.x+(key.r-key.l),iy=joy.y+(key.d-key.u);
-  NET.inAcc+=dt;if(NET.inAcc>=.05&&NET.conn&&NET.conn.open){NET.inAcc=0;try{NET.conn.send({t:'i',x:+ix.toFixed(2),y:+iy.toFixed(2)});}catch(e){}}
-  const k=Math.min(1,dt*12);
+  NET.inAcc+=dt;if(NET.inAcc>=.1){NET.inAcc=0;csend({t:'i',x:+ix.toFixed(2),y:+iy.toFixed(2)});}
+  const k=Math.min(1,dt*8);
   for(const p of PL){
     if(p===P&&p.alive&&!NET.frozen){let mx=ix,my=iy;const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml;}
-      if(ml>.08){p.x+=mx*NET.sp*dt;p.y+=my*NET.sp*dt;}const c=Math.min(1,dt*5);p.x+=(p.tx-p.x)*c;p.y+=(p.ty-p.y)*c;}
+      if(ml>.08){p.x+=mx*NET.sp*dt;p.y+=my*NET.sp*dt;}const c=Math.min(1,dt*3);p.x+=(p.tx-p.x)*c;p.y+=(p.ty-p.y)*c;}
     else{p.x+=(p.tx-p.x)*k;p.y+=(p.ty-p.y)*k;}
     if(p.mv)p.walk+=dt*12;
   }
@@ -835,7 +879,6 @@ function clientUpdate(dt){
   for(const a of G.A){a.x+=a.vx*dt;a.y+=a.vy*dt;}
 }
 $('mpBtn').onclick=openMP;
-document.addEventListener('visibilitychange',()=>{const pr=NET.peer;if(!document.hidden&&pr&&!pr.destroyed&&pr.disconnected)try{pr.reconnect();}catch(e){}});
 $('mpBack').onclick=toMenu;
 function autoJoin(){
   let c='';try{const sp=(inTG()&&TG().initDataUnsafe.start_param)||'';if(/^r_/.test(sp))c=sp.slice(2);}catch(e){}
