@@ -103,7 +103,7 @@ input{user-select:text;-webkit-user-select:text}
 <script>
 "use strict";
 /* Bot ulangach, Mini App havolasini shu yerga yozing (masalan: https://t.me/bot_nomi/app_nomi). */
-const APP_LINK="";
+const APP_LINK="https://t.me/jkl_game_bot";
 
 const $=id=>document.getElementById(id);
 const TG=()=>window.Telegram&&window.Telegram.WebApp;
@@ -677,7 +677,7 @@ function drawMP(){
     return;
   }
   const host=NET.role==='host';
-  b.innerHTML=`<div class="sub">${NET.mode==='pvp'?'🏹 Kamonchilar jangi':'🛡️ Devlarga qarshi birga'}</div><div class="code">${esc(NET.code)}</div><div class="sub">Do'stlaringiz shu kodni kiritsin yoki havolani yuboring (${NET.lobby.length}/5)</div>`+
+  b.innerHTML=`<div class="sub">${NET.mode==='pvp'?'🏹 Kamonchilar jangi':'🛡️ Devlarga qarshi birga'}</div><div class="code">${esc(NET.code)}</div><div class="sub">Do'stlar kirguncha o'yinni yopmang. Kodni ayting yoki havolani yuboring (${NET.lobby.length}/5)</div>`+
     NET.lobby.map(p=>`<div class="pl">${p.id===0?'👑 ':''}${esc(p.name)}${p.id===NET.myId&&!host?' (siz)':''}</div>`).join('')+
     (host?`<button class="btn grn" id="inv">📨 Havolani yuborish</button><button class="btn" id="go">▶ Boshlash</button>`:`<div class="sub">Xona egasi boshlashini kuting…</div>`);
   if(host){$('inv').onclick=invite;$('go').onclick=startMP;}
@@ -696,7 +696,8 @@ function hostRoom(mode){
   mpMsg('Xona ochilmoqda…');
   const peer=NET.peer=new Peer('devtuni-'+NET.code);
   peer.on('open',()=>{mpMsg('');});
-  peer.on('error',e=>{if(peer!==NET.peer)return;if(e.type==='unavailable-id')hostRoom(mode);else if(e.type!=='peer-unavailable')mpMsg('Tarmoq xatosi: '+e.type);});
+  peer.on('disconnected',()=>{setTimeout(()=>{if(peer===NET.peer&&!peer.destroyed&&peer.disconnected)try{peer.reconnect();}catch(e){}},800);});
+  peer.on('error',e=>{if(peer!==NET.peer)return;if(e.type==='unavailable-id'&&!NET.conns.length&&!peer.open)hostRoom(mode);else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'||e.type==='socket-closed'){mpMsg('Internet uzildi, qayta ulanmoqda…');setTimeout(()=>{if(peer===NET.peer&&!peer.destroyed&&peer.disconnected)try{peer.reconnect();}catch(x){}},1500);}else if(e.type!=='peer-unavailable'&&e.type!=='unavailable-id')mpMsg('Tarmoq xatosi: '+e.type);});
   peer.on('connection',c=>{NET.conns.push(c);c.on('data',m=>hostData(c,m));c.on('close',()=>dropConn(c));});
   drawMP();
 }
@@ -751,16 +752,19 @@ function snap(){
     f:G.fx.filter(f=>f.life>.09).map(f=>[r(f.x),r(f.y)])};
 }
 function netTick(dt){NET.sendAcc+=dt;if(NET.sendAcc>=.08){NET.sendAcc=0;if(NET.conns.length)bcast(snap());}}
-function joinRoom(code){
-  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function joinRoom(code,tryN){
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');tryN=tryN||0;
   if(code.length!==5){mpMsg("Kod 5 ta belgidan iborat bo'ladi");return;}
   if(!window.Peer){needPeer(()=>joinRoom(code));return;}
-  netClose();mpMsg('Ulanmoqda…');
-  const peer=NET.peer=new Peer();
-  peer.on('error',e=>{if(peer!==NET.peer)return;const msg=e.type==='peer-unavailable'?"Bunday xona topilmadi":'Tarmoq xatosi: '+e.type;netClose();drawMP();mpMsg(msg);});
+  netClose();mpMsg(tryN?'Ulanmoqda… ('+(tryN+1)+'-urinish)':'Ulanmoqda…');
+  const peer=NET.peer=new Peer();let done=false;
+  const fail=msg=>{if(peer!==NET.peer||done)return;netClose();drawMP();mpMsg(msg);};
+  const retry=msg=>{if(peer!==NET.peer||done)return;if(tryN<2){try{peer.destroy();}catch(e){}NET.peer=null;mpMsg('Ulanmoqda… ('+(tryN+2)+'-urinish)');setTimeout(()=>{if(!NET.peer&&!NET.role&&$('mp').classList.contains('on'))joinRoom(code,tryN+1);},1800);}else fail(msg);};
+  setTimeout(()=>retry("Ulanib bo'lmadi. Tarmoq to'g'ridan-to'g'ri ulanishni o'tkazmayapti — Wi-Fi'da sinab ko'ring."),8000);
+  peer.on('error',e=>{if(e.type==='peer-unavailable')retry("Xona topilmadi. Xona egasi o'yinni ochiq tutib tursin va kodni tekshiring.");else retry('Tarmoq xatosi: '+e.type);});
   peer.on('open',()=>{
     const c=NET.conn=peer.connect('devtuni-'+code,{reliable:true});
-    c.on('open',()=>{NET.role='client';NET.code=code;c.send({t:'hello',name:lobbyName(),skin:skinId});mpMsg('');});
+    c.on('open',()=>{done=true;NET.role='client';NET.code=code;c.send({t:'hello',name:lobbyName(),skin:skinId});mpMsg('');});
     c.on('data',clientData);
     c.on('close',()=>{if(peer===NET.peer&&NET.role==='client'){toMenu();banner('Aloqa uzildi',2500);}});
   });
@@ -831,10 +835,11 @@ function clientUpdate(dt){
   for(const a of G.A){a.x+=a.vx*dt;a.y+=a.vy*dt;}
 }
 $('mpBtn').onclick=openMP;
+document.addEventListener('visibilitychange',()=>{const pr=NET.peer;if(!document.hidden&&pr&&!pr.destroyed&&pr.disconnected)try{pr.reconnect();}catch(e){}});
 $('mpBack').onclick=toMenu;
 function autoJoin(){
   let c='';try{const sp=(inTG()&&TG().initDataUnsafe.start_param)||'';if(/^r_/.test(sp))c=sp.slice(2);}catch(e){}
-  if(!c)c=new URLSearchParams(location.search).get('r')||'';
+  if(!c){const q=new URLSearchParams(location.search),sp=q.get('tgWebAppStartParam')||'';c=/^r_/.test(sp)?sp.slice(2):(q.get('r')||'');}
   if(!c)return;
   openMP();joinRoom(c);
 }
